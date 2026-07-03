@@ -2,7 +2,7 @@
   "name": "NeoWallet",
   "productName": "NeoWallet",
   "version": "1.0.0",
-  "description": "Keep tracking you expenses",
+  "description": "Keep tracking your expenses",
   "main": "src/index.js",
   "private": true,
   "scripts": {

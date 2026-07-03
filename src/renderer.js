@@ -412,6 +412,54 @@ function renderPage(page) {
      reports: renderReports, budgets: renderBudgets, settings: renderSettings })[page]?.();
 }
 
+function buildStatsGrid(d) {
+  // Work out remaining budget color and display
+  let remainClass, remainDisplay, remainSub;
+
+  if (d.monthly_budget <= 0) {
+    // No budget set for this month
+    remainClass   = 'white';
+    remainDisplay = 'LKR 0';
+    remainSub     = 'no budget set';
+  } else if (d.remaining < 0) {
+    // Overspent
+    remainClass   = 'red';
+    remainDisplay = `-${fmtCurrency(Math.abs(d.remaining))}`;
+    remainSub     = 'over budget!';
+  } else {
+    const pct = (d.remaining / d.monthly_budget) * 100;
+    remainDisplay = `+${fmtCurrency(d.remaining)}`;
+    remainSub     = 'left to spend';
+    if      (pct >= 50) remainClass = 'green';
+    else if (pct >= 30) remainClass = 'yellow';
+    else                remainClass = 'red';
+  }
+
+  return `
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Remaining budget</div>
+        <div class="stat-value ${remainClass}">${remainDisplay}</div>
+        <div class="stat-sub">${remainSub}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total spent</div>
+        <div class="stat-value red">${fmtCurrency(d.total_spent)}</div>
+        <div class="stat-sub">this month</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Monthly budget</div>
+        <div class="stat-value green">${fmtCurrency(d.monthly_budget)}</div>
+        <div class="stat-sub">set for this month</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Transactions</div>
+        <div class="stat-value white">${d.transaction_count}</div>
+        <div class="stat-sub">this month</div>
+      </div>
+    </div>`;
+}
+
 // ════════════════════════════════════════════════════════════
 //  DASHBOARD
 // ════════════════════════════════════════════════════════════
@@ -434,23 +482,7 @@ async function renderDashboard() {
         <button class="btn-primary" id="d-add">+ Add expense</button>
       </div>
 
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-label">Total spent</div>
-          <div class="stat-value red">${fmtCurrency(d.total_spent)}</div>
-          <div class="stat-sub">this month</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Monthly budget</div>
-          <div class="stat-value green">${fmtCurrency(d.monthly_budget)}</div>
-          <div class="stat-sub">${fmtCurrency(Math.max(0, d.remaining))} remaining</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Transactions</div>
-          <div class="stat-value white">${d.transaction_count}</div>
-          <div class="stat-sub">this month</div>
-        </div>
-      </div>
+      ${buildStatsGrid(d)}
 
       <div class="dash-grid">
         <div class="card">
@@ -642,12 +674,13 @@ async function renderTransactions() {
 //  REPORTS
 // ════════════════════════════════════════════════════════════
 async function renderReports() {
-  // Destroy old charts before replacing canvas elements
-  ['monthly','donut'].forEach(k => { if (S.charts[k]) { S.charts[k].destroy(); delete S.charts[k]; } });
+  ['monthly','donut','pl'].forEach(k => {
+    if (S.charts[k]) { S.charts[k].destroy(); delete S.charts[k]; }
+  });
 
   const el = document.getElementById('page-reports');
 
-el.innerHTML = `
+  el.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Reports</h1>
       ${buildDropdown('cdd-r-year',
@@ -681,16 +714,40 @@ el.innerHTML = `
         </div>
         <div class="chart-box"><canvas id="donut-chart"></canvas></div>
       </div>
+      <div class="card chart-card chart-full" id="pl-card">
+        <div class="card-header-row">
+          <div class="card-title">Monthly Profit / Loss (${S.year})</div>
+          <span class="expand-hint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 3h6v6"/><path d="M9 21H3v-6"/>
+              <path d="M21 3l-7 7"/><path d="M3 21l7-7"/>
+            </svg>
+            expand
+          </span>
+        </div>
+        <div class="chart-box-wide"><canvas id="pl-chart"></canvas></div>
+        <div class="pl-legend">
+          <div class="pl-legend-item"><div class="pl-dot" style="background:#22c55e"></div>Under budget (surplus)</div>
+          <div class="pl-legend-item"><div class="pl-dot" style="background:#ef4444"></div>Over budget (deficit)</div>
+          <div class="pl-legend-item"><div class="pl-dot" style="background:var(--border)"></div>No budget set</div>
+        </div>
+      </div>
     </div>`;
 
   setupDropdowns();
-  document.getElementById('cdd-r-year').addEventListener('change', e => { S.year = +e.detail.value; renderReports(); });
+  document.getElementById('cdd-r-year').addEventListener('change', e => {
+    S.year = +e.detail.value; renderReports();
+  });
 
   try {
-    const d = await GET('/reports?year=' + S.year);
+    const [d, plData] = await Promise.all([
+      GET('/reports?year=' + S.year),
+      GET('/reports/profit-loss?year=' + S.year)
+    ]);
+
     const chartDefaults = { color: '#94a3b8', grid: 'rgba(255,255,255,0.05)' };
 
-    // Bar chart — monthly spending
+    // ── Monthly spending bar chart ──
     S.charts.monthly = new Chart(document.getElementById('monthly-chart'), {
       type: 'bar',
       data: {
@@ -699,7 +756,16 @@ el.innerHTML = `
           backgroundColor: '#0060e0', borderRadius: 6 }]
       },
       options: {
-        responsive: true, maintainAspectRatio: false,
+        responsive: true, maintainAspectRatio: false, resizeDelay: 1,
+        animation: {
+          duration: 1000,
+          easing: 'easeOutQuart',
+          delay(context) {
+            return context.type === 'data' && context.mode === 'default'
+              ? context.dataIndex * 100
+              : 0;
+          }
+        },
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { color: chartDefaults.grid }, ticks: { color: chartDefaults.color } },
@@ -708,7 +774,7 @@ el.innerHTML = `
       }
     });
 
-    // Donut chart — by category
+    // ── Category donut chart ──
     const cats = d.category_breakdown;
     S.charts.donut = new Chart(document.getElementById('donut-chart'), {
       type: 'doughnut',
@@ -719,15 +785,73 @@ el.innerHTML = `
           borderWidth: 2, borderColor: '#1e293b' }]
       },
       options: {
-        responsive: true, maintainAspectRatio: false,
+        responsive: true, maintainAspectRatio: false, resizeDelay: 1,
+        animation: {
+          animateScale: true,
+          animateRotate: true,
+          duration: 1000,
+          easing: 'easeOutQuart'
+        },
         plugins: { legend: { position: 'bottom', labels: { color: '#94a3b8', padding: 14, boxWidth: 12 } } }
       }
     });
-  // Make cards open expanded modal when clicked
-    document.getElementById('monthly-card').onclick = () => openChartModal('monthly', d);
-    document.getElementById('donut-card').onclick   = () => openChartModal('donut',   d);
 
-  } catch (e) { /* charts silently fail on no data — canvas stays blank */ }
+    // ── Profit / Loss bar chart ──
+    const plValues = plData.map(r => r.profit_loss);
+    const plColors = plData.map(r => {
+      if (r.budget === 0) return '#334155'; // no budget set — gray
+      return r.profit_loss >= 0 ? '#22c55e' : '#ef4444';
+    });
+
+    S.charts.pl = new Chart(document.getElementById('pl-chart'), {
+      type: 'bar',
+      data: {
+        labels: plData.map(r => MONTHS[+r.month-1].slice(0,3)),
+        datasets: [{
+          label: 'LKR',
+          data:  plValues,
+          backgroundColor: plColors,
+          borderRadius: 6,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: ctx => {
+                const row = plData[ctx.dataIndex];
+                const sign = ctx.parsed.y >= 0 ? '+' : '';
+                const status = row.budget === 0 ? 'No budget set'
+                             : ctx.parsed.y >= 0 ? 'Under budget'
+                             : 'Over budget';
+                return [
+                  ` ${status}: ${sign}LKR ${fmtNum(Math.abs(ctx.parsed.y))}`,
+                  ` Spent: LKR ${fmtNum(row.spent)}`,
+                  ` Budget: LKR ${fmtNum(row.budget)}`,
+                ];
+              }
+            }
+          }
+        },
+        scales: {
+          x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
+          y: {
+            grid: { color: 'rgba(255,255,255,0.05)' },
+            ticks: { color: '#94a3b8', callback: v => 'LKR ' + fmtNum(v) },
+            // Ensure zero line is always visible
+            beginAtZero: false,
+          }
+        }
+      }
+    });
+
+    document.getElementById('monthly-card').onclick = () => openChartModal('monthly', d, plData);
+    document.getElementById('donut-card').onclick   = () => openChartModal('donut',   d, plData);
+    document.getElementById('pl-card').onclick      = () => openChartModal('pl',      d, plData);
+
+  } catch (e) { /* charts silently fail on no data */ }
 }
 
 // ════════════════════════════════════════════════════════════
@@ -735,7 +859,7 @@ el.innerHTML = `
 // ════════════════════════════════════════════════════════════
 let expandedChart = null;
 
-function openChartModal(type, data) {
+function openChartModal(type, data, plData = []) {
   // Clean up any existing expanded modal
   closeChartModal();
 
@@ -781,6 +905,7 @@ function openChartModal(type, data) {
   document.addEventListener('keydown', handleChartEscape);
 
   // Draw the bigger chart
+// Draw the bigger chart
   const canvas = document.getElementById('expanded-chart');
 
   if (type === 'monthly') {
@@ -796,27 +921,16 @@ function openChartModal(type, data) {
         }]
       },
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
+        responsive: true, maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: {
-            grid:  { color: 'rgba(255,255,255,0.05)' },
-            ticks: { color: '#94a3b8', font: { size: 13 } }
-          },
-          y: {
-            grid:  { color: 'rgba(255,255,255,0.05)' },
-            ticks: {
-              color: '#94a3b8',
-              font: { size: 13 },
-              callback: v => 'LKR ' + fmtNum(v)
-            }
-          }
+          x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8', font: { size: 13 } } },
+          y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8', font: { size: 13 }, callback: v => 'LKR ' + fmtNum(v) } }
         }
       }
     });
 
-  } else {
+  } else if (type === 'donut') {
     const cats = data.category_breakdown;
     expandedChart = new Chart(canvas, {
       type: 'doughnut',
@@ -825,28 +939,59 @@ function openChartModal(type, data) {
         datasets: [{
           data:            cats.map(c => c.total),
           backgroundColor: cats.map(c => catColor(c.category)),
-          borderWidth: 3,
-          borderColor: '#1e293b',
+          borderWidth: 3, borderColor: '#1e293b',
         }]
       },
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
+        responsive: true, maintainAspectRatio: false,
         plugins: {
-          legend: {
-            position: 'right',
-            labels: {
-              color:    '#94a3b8',
-              padding:  18,
-              boxWidth: 14,
-              font: { size: 13 }
-            }
-          },
+          legend: { position: 'right', labels: { color: '#94a3b8', padding: 18, boxWidth: 14, font: { size: 13 } } },
+          tooltip: { callbacks: { label: ctx => ` ${ctx.label}: LKR ${fmtNum(ctx.parsed)}` } }
+        }
+      }
+    });
+
+  } else if (type === 'pl') {
+    const plValues = plData.map(r => r.profit_loss);
+    const plColors = plData.map(r => {
+      if (r.budget === 0) return '#334155';
+      return r.profit_loss >= 0 ? '#22c55e' : '#ef4444';
+    });
+    expandedChart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: plData.map(r => MONTHS[+r.month - 1]),
+        datasets: [{
+          label: 'LKR',
+          data:  plValues,
+          backgroundColor: plColors,
+          borderRadius: 8,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
           tooltip: {
             callbacks: {
-              label: ctx => ` ${ctx.label}: LKR ${fmtNum(ctx.parsed)}`
+              label: ctx => {
+                const row = plData[ctx.dataIndex];
+                const sign = ctx.parsed.y >= 0 ? '+' : '';
+                const status = row.budget === 0 ? 'No budget set'
+                             : ctx.parsed.y >= 0 ? 'Under budget'
+                             : 'Over budget';
+                return [
+                  ` ${status}: ${sign}LKR ${fmtNum(Math.abs(ctx.parsed.y))}`,
+                  ` Spent: LKR ${fmtNum(row.spent)}`,
+                  ` Budget: LKR ${fmtNum(row.budget)}`,
+                ];
+              }
             }
           }
+        },
+        scales: {
+          x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8', font: { size: 13 } } },
+          y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8', font: { size: 13 }, callback: v => 'LKR ' + fmtNum(v) } }
         }
       }
     });

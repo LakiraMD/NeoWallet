@@ -394,6 +394,40 @@ def restore_backup():
         'budgets_skipped':       b_skip,
     })
 
+@app.route('/api/reports/profit-loss')
+def get_profit_loss():
+    """Returns monthly surplus (budget - spent) for each month in a year.
+       Positive = under budget (profit). Negative = over budget (loss)."""
+    year = str(request.args.get('year', datetime.now().year))
+    conn = get_db()
+    c = conn.cursor()
+
+    c.execute("""
+        SELECT strftime('%m', date) as month, SUM(amount) as spent
+        FROM transactions WHERE strftime('%Y', date) = ?
+        GROUP BY month ORDER BY month
+    """, (year,))
+    spending = {row['month']: row['spent'] for row in c.fetchall()}
+
+    c.execute("SELECT month, amount FROM budgets WHERE year = ?", (int(year),))
+    budgets = {row['month']: row['amount'] for row in c.fetchall()}
+
+    conn.close()
+
+    all_months = sorted(set(list(spending.keys()) + list(budgets.keys())))
+    result = []
+    for month in all_months:
+        spent  = spending.get(month, 0)
+        budget = budgets.get(month, 0)
+        result.append({
+            'month':       month,
+            'spent':       round(spent,  2),
+            'budget':      round(budget, 2),
+            'profit_loss': round(budget - spent, 2)
+        })
+
+    return jsonify(result)
+
 if __name__ == '__main__':
     print('[Flask] Starting on http://127.0.0.1:5000')
     app.run(host='127.0.0.1', port=5000, debug=False, use_reloader=False)
