@@ -427,12 +427,12 @@ function buildStatsGrid(d) {
     remainDisplay = `-${fmtCurrency(Math.abs(d.remaining))}`;
     remainSub     = 'over budget!';
   } else {
-    const pct = (d.remaining / d.monthly_budget) * 100;
+    const pctSpent = (d.total_spent / d.monthly_budget) * 100;
     remainDisplay = `+${fmtCurrency(d.remaining)}`;
     remainSub     = 'left to spend';
-    if      (pct >= 50) remainClass = 'green';
-    else if (pct >= 30) remainClass = 'yellow';
-    else                remainClass = 'red';
+    if      (pctSpent < 50) remainClass = 'green';
+    else if (pctSpent < 90) remainClass = 'yellow';
+    else                    remainClass = 'red';
   }
 
   return `
@@ -444,7 +444,7 @@ function buildStatsGrid(d) {
       </div>
       <div class="stat-card">
         <div class="stat-label">Total spent</div>
-        <div class="stat-value red">${fmtCurrency(d.total_spent)}</div>
+        <div class="stat-value ${remainClass}"">${fmtCurrency(d.total_spent)}</div>
         <div class="stat-sub">this month</div>
       </div>
       <div class="stat-card">
@@ -1105,12 +1105,12 @@ function renderSettings() {
       <div class="settings-section">
         <h3>General</h3>
         <div class="settings-row"><span class="settings-key">Currency</span><span class="settings-val">Sri Lankan Rupee (LKR)</span></div>
-        <div class="settings-row"><span class="settings-key">Version</span><span class="settings-val">1.0.0</span></div>
+        <div class="settings-row"><span class="settings-key">Version</span><span class="settings-val">${window.electronAPI?.appVersion || '2.2.6'}</span></div>
       </div>
       <div class="settings-section">
         <h3>Data</h3>
         <div class="settings-row">
-          <span class="settings-key">Export transactions to CSV</span>
+          <span class="settings-key">Export transactions to CSV (Expense report)</span>
           <button class="btn-primary" id="s-export">Export CSV</button>
         </div>
         <div class="settings-row">
@@ -1397,8 +1397,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('modal-overlay').addEventListener('click', e => {
     if (e.target.id === 'modal-overlay') closeModal();
   });
-  // Allow Escape key to close modal
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+  // Escape closes the modal; Enter submits it (unless a focused button already
+  // handles Enter itself, or the date picker popup is still open)
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeModal(); return; }
+    if (e.key !== 'Enter') return;
+    if (document.getElementById('modal-overlay').classList.contains('hidden')) return;
+    if (document.getElementById('dp-popup')) return;
+    if (e.target.tagName === 'BUTTON') return;
+    e.preventDefault();
+    saveModal();
+  });
 
   // Show loading screen and wait for Flask
   // Get the security token from the main process before any API calls
