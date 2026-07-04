@@ -101,10 +101,31 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  // Kill the Flask server when the app window closes
-  if (pythonProcess) {
-    pythonProcess.kill();
-    console.log('[Main] Backend stopped.');
-  }
-  if (process.platform !== 'darwin') app.quit();
+  killBackendAndQuit();
 });
+
+app.on('will-quit', () => {
+  killBackendAndQuit();
+});
+
+
+function killBackendAndQuit() {
+  if (pythonProcess) {
+    console.log('[Main] Killing backend process tree...');
+
+    if (process.platform === 'win32') {
+      // Force kill the process AND all its child processes on Windows
+      const { exec } = require('child_process');
+      exec(`taskkill /pid ${pythonProcess.pid} /T /F`, (err) => {
+        if (err) console.error('[Main] Failed to taskkill backend:', err.message);
+        if (process.platform !== 'darwin') app.quit();
+      });
+    } else {
+      // Mac and Linux: Send SIGKILL to ensure it dies immediately
+      pythonProcess.kill('SIGKILL');
+      if (process.platform !== 'darwin') app.quit();
+    }
+  } else {
+    if (process.platform !== 'darwin') app.quit();
+  }
+}
