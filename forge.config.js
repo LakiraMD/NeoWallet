@@ -22,28 +22,16 @@ module.exports = {
 
   makers: [
     {
-      // Windows installer (creates ExpenseTrackSetup.exe)
+      // Windows installer (creates NeoWalletSetup.exe)
       name: '@electron-forge/maker-squirrel',
       config: {
         name:        'NeoWallet',
         setupExe:    'NeoWalletSetup.exe',
         setupIcon:   './assets/icon.ico',
-        authors:     'Your Name',
+        authors:     'pulindu-theekshana',
         description: 'Personal Expense Tracker',
         // noMsi: true,  // Uncomment if you don't want an .msi file
       },
-    },
-    {
-      name: '@electron-forge/maker-zip',
-      platforms: ['darwin'],
-    },
-    {
-      name: '@electron-forge/maker-deb',
-      config: {},
-    },
-    {
-      name: '@electron-forge/maker-rpm',
-      config: {},
     },
   ],
 

@@ -56,31 +56,6 @@ def init_db():
         )
     ''')
 
-    c.execute('''
-        CREATE TABLE IF NOT EXISTS categories (
-            id    INTEGER PRIMARY KEY AUTOINCREMENT,
-            name  TEXT NOT NULL UNIQUE,
-            icon  TEXT DEFAULT '📦',
-            color TEXT DEFAULT '#9ca3af'
-        )
-    ''')
-
-    default_categories = [
-        ('Groceries',     '🛒', '#22c55e'),
-        ('Utilities',     '⚡', '#38bdf8'),
-        ('Transport',     '🚌', '#f97316'),
-        ('Dining',        '☕', '#fbbf24'),
-        ('Shopping',      '🛍️', '#f472b6'),
-        ('Healthcare',    '🏥', '#ef4444'),
-        ('Entertainment', '🎮', '#c084fc'),
-        ('Education',     '📚', '#06b6d4'),
-        ('Sports',        '🏆', '#84cc16'),
-        ('Other',         '📦', '#818cf8'),
-    ]
-
-    for cat in default_categories:
-        c.execute('INSERT OR IGNORE INTO categories (name, icon, color) VALUES (?,?,?)', cat)
-
     conn.commit()
     conn.close()
     print(f'[DB] Ready. Database at: {DB_PATH}')
